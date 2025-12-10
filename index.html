@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CS15 - Command Center RS26</title>
+    
+    <!-- Chargement de React, ReactDOM et Babel pour compiler dans le navigateur -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS pour le style -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Google Orbitron pour le look "Futuriste/Data" -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #e2e8f0;
+            overflow: hidden; /* Pas de scrollbar pour l'effet App */
+        }
+        .font-tech {
+            font-family: 'Orbitron', sans-serif;
+        }
+        
+        /* Effet Scanline (Ecran de contrôle) */
+        .scanline {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.1));
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 50;
+            opacity: 0.3;
+        }
+        .glow-text {
+            text-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+        }
+        
+        /* Animation des barres */
+        .bar-fill {
+            transition: width 1s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="root"></div>
+    <div class="scanline"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- DONNÉES SIMULÉES (MOCK DATA) ---
+        // C'est ici qu'on montre les inégalités flagrantes (RS26)
+        const REGIONAL_DATA = {
+            "nord": {
+                name: "Grand Tunis & Côte Nord",
+                population: "3.2M",
+                doctorsPer10k: 18.5, // Bon score
+                emergencyAccess: 12, // Minutes
+                neonatalMortality: 4.2, // Pour 1000
+                equipmentScore: 85, // %
+                alerts: [],
+                status: "OPTIMAL"
+            },
+            "centre": {
+                name: "Centre-Ouest (Kairouan/Kasserine)",
+                population: "1.8M",
+                doctorsPer10k: 4.1, // Score critique (Désert médical)
+                emergencyAccess: 55, // Minutes (Trop long)
+                neonatalMortality: 14.8, // Élevé
+                equipmentScore: 42,
+                alerts: [
+                    { id: 1, type: "CRITIQUE", msg: "Pénurie Insuline (Kasserine)" },
+                    { id: 2, type: "URGENCE", msg: "Panne Scanner (Sidi Bouzid)" }
+                ],
+                status: "CRITIQUE"
+            },
+            "sud": {
+                name: "Sud & Zones Frontalières",
+                population: "1.1M",
+                doctorsPer10k: 6.2,
+                emergencyAccess: 75, // Très critique
+                neonatalMortality: 11.5,
+                equipmentScore: 38,
+                alerts: [
+                    { id: 3, type: "WARNING", msg: "Absence Gynéco (Tataouine)" }
+                ],
+                status: "WARNING"
+            }
+        };
+
+        // --- COMPOSANTS ---
+
+        const StatCard = ({ label, value, unit, trend, inverse = false }) => {
+            // Logique couleur : Si inverse=true, une valeur haute est mauvaise (ex: mortalité)
+            let colorClass = "text-emerald-400";
+            if (inverse) {
+                 if (value > 10) colorClass = "text-rose-500";
+                 else if (value > 6) colorClass = "text-amber-400";
+            } else {
+                 if (value < 5) colorClass = "text-rose-500";
+                 else if (value < 10) colorClass = "text-amber-400";
+            }
+
+            return (
+                <div className="bg-slate-800/50 border border-slate-700 p-4 rounded-lg backdrop-blur-sm">
+                    <h3 className="text-slate-400 text-xs uppercase tracking-wider mb-1">{label}</h3>
+                    <div className="flex items-end gap-2">
+                        <span className={`text-3xl font-bold font-tech ${colorClass} glow-text`}>{value}</span>
+                        <span className="text-sm text-slate-500 mb-1">{unit}</span>
+                    </div>
+                </div>
+            );
+        };
+
+        const AlertTicker = ({ alerts }) => {
+            if (!alerts || alerts.length === 0) return (
+                <div className="bg-slate-900/80 border border-slate-800 p-3 rounded text-slate-500 text-sm italic">
+                    Aucune alerte active dans cette zone.
+                </div>
+            );
+
+            return (
+                <div className="flex flex-col gap-2">
+                    {alerts.map(alert => (
+                        <div key={alert.id} className="bg-red-900/20 border-l-4 border-red-500 p-3 rounded flex items-center justify-between animate-pulse">
+                            <div>
+                                <span className="text-xs font-bold text-red-400 block">{alert.type}</span>
+                                <span className="text-sm text-red-100">{alert.msg}</span>
+                            </div>
+                            <span className="text-xs text-red-500 font-tech">IA DETECT</span>
+                        </div>
+                    ))}
+                </div>
+            );
+        };
+
+        const MapTunisia = ({ selected, onSelect }) => {
+            // Représentation SVG abstraite et stylisée de la Tunisie
+            return (
+                <div className="relative h-full w-full flex items-center justify-center p-4">
+                    <svg viewBox="0 0 200 400" className="h-full drop-shadow-[0_0_15px_rgba(56,189,248,0.3)]">
+                        {/* Zone Nord */}
+                        <path 
+                            d="M60,10 L140,10 L160,60 L130,120 L40,100 Z" 
+                            fill={selected === 'nord' ? '#38bdf8' : '#1e293b'}
+                            stroke="#64748b" strokeWidth="2"
+                            className="cursor-pointer hover:opacity-80 transition-all duration-300"
+                            onClick={() => onSelect('nord')}
+                        />
+                        <text x="100" y="60" fontSize="8" fill="white" textAnchor="middle" pointerEvents="none">NORD</text>
+
+                        {/* Zone Centre */}
+                        <path 
+                            d="M40,100 L130,120 L150,200 L50,220 L20,150 Z" 
+                            fill={selected === 'centre' ? '#f43f5e' : '#1e293b'}
+                            stroke="#64748b" strokeWidth="2"
+                            className="cursor-pointer hover:opacity-80 transition-all duration-300"
+                            onClick={() => onSelect('centre')}
+                        />
+                         <text x="85" y="160" fontSize="8" fill="white" textAnchor="middle" pointerEvents="none">CENTRE</text>
+
+                        {/* Zone Sud */}
+                        <path 
+                            d="M50,220 L150,200 L120,300 L90,380 L60,300 Z" 
+                            fill={selected === 'sud' ? '#fbbf24' : '#1e293b'}
+                            stroke="#64748b" strokeWidth="2"
+                            className="cursor-pointer hover:opacity-80 transition-all duration-300"
+                            onClick={() => onSelect('sud')}
+                        />
+                        <text x="100" y="280" fontSize="8" fill="white" textAnchor="middle" pointerEvents="none">SUD</text>
+                    </svg>
+                    
+                    {/* Légende flottante */}
+                    <div className="absolute bottom-4 left-4 bg-slate-900/80 p-2 rounded border border-slate-700 text-xs text-slate-400">
+                        <div className="flex items-center gap-2 mb-1"><div className="w-3 h-3 bg-sky-400 rounded-sm"></div> Optimal</div>
+                        <div className="flex items-center gap-2 mb-1"><div className="w-3 h-3 bg-amber-400 rounded-sm"></div> Attention</div>
+                        <div className="flex items-center gap-2"><div className="w-3 h-3 bg-rose-500 rounded-sm"></div> Critique</div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- APPLICATION PRINCIPALE ---
+
+        const App = () => {
+            const [selectedRegion, setSelectedRegion] = useState("centre"); // On commence par le centre pour montrer le problème
+            const [data, setData] = useState(REGIONAL_DATA["centre"]);
+            const [budget, setBudget] = useState(20); // Simulateur budget
+            const [equityScore, setEquityScore] = useState(45); // Score d'équité national
+
+            // Mise à jour des données quand on change de région
+            useEffect(() => {
+                setData(REGIONAL_DATA[selectedRegion]);
+            }, [selectedRegion]);
+
+            // Simulation simple : plus on augmente le budget ciblé, plus le score d'équité monte
+            useEffect(() => {
+                const newScore = 45 + (budget * 0.4); 
+                setEquityScore(Math.min(100, Math.floor(newScore)));
+            }, [budget]);
+
+            return (
+                <div className="flex flex-col h-screen max-w-7xl mx-auto p-4 md:p-6 gap-6">
+                    
+                    {/* HEADER */}
+                    <header className="flex justify-between items-center border-b border-slate-700 pb-4">
+                        <div>
+                            <h1 className="text-2xl md:text-3xl font-bold font-tech text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-indigo-400">
+                                PROJET CS15
+                            </h1>
+                            <p className="text-slate-400 text-sm">Cartographie Dynamique des Inégalités de Santé (RS26)</p>
+                        </div>
+                        <div className="text-right">
+                            <div className="text-xs text-slate-500">CONNEXION SÉCURISÉE</div>
+                            <div className="text-emerald-500 font-mono text-sm">● LIVE DATA STREAM</div>
+                        </div>
+                    </header>
+
+                    {/* MAIN CONTENT GRID */}
+                    <main className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-6 min-h-0">
+                        
+                        {/* COLONNE GAUCHE : CARTE (4/12) */}
+                        <section className="md:col-span-4 bg-slate-900/50 border border-slate-700 rounded-xl relative overflow-hidden group">
+                            <div className="absolute top-2 left-3 z-10">
+                                <span className="text-xs font-mono text-sky-500 bg-sky-900/30 px-2 py-1 rounded">VUE SATELLITE_01</span>
+                            </div>
+                            <MapTunisia selected={selectedRegion} onSelect={setSelectedRegion} />
+                        </section>
+
+                        {/* COLONNE DROITE : DATA & SIMULATEUR (8/12) */}
+                        <section className="md:col-span-8 flex flex-col gap-6 overflow-y-auto pr-2">
+                            
+                            {/* INFO RÉGION SÉLECTIONNÉE */}
+                            <div className="flex justify-between items-end border-l-4 border-sky-500 pl-4">
+                                <div>
+                                    <h2 className="text-2xl font-bold text-white mb-1">{data.name}</h2>
+                                    <p className="text-slate-400 text-sm">Population: {data.population}</p>
+                                </div>
+                                <div className={`text-xl font-bold font-tech px-4 py-1 rounded border ${data.status === 'OPTIMAL' ? 'text-emerald-400 border-emerald-900 bg-emerald-900/20' : data.status === 'CRITIQUE' ? 'text-rose-500 border-rose-900 bg-rose-900/20' : 'text-amber-400 border-amber-900 bg-amber-900/20'}`}>
+                                    {data.status}
+                                </div>
+                            </div>
+
+                            {/* KPIS (Indicateurs Clés) */}
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <StatCard 
+                                    label="Accès Urgences (Moy)" 
+                                    value={data.emergencyAccess} 
+                                    unit="min" 
+                                    inverse={true} 
+                                />
+                                <StatCard 
+                                    label="Densité Médicale" 
+                                    value={data.doctorsPer10k} 
+                                    unit="/10k hab" 
+                                    inverse={false} 
+                                />
+                                <StatCard 
+                                    label="Mortalité Néonatale" 
+                                    value={data.neonatalMortality} 
+                                    unit="‰" 
+                                    inverse={true} 
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                {/* ALERTES IA */}
+                                <div className="bg-slate-800/30 border border-slate-700 rounded-lg p-4">
+                                    <h3 className="text-sky-400 font-tech text-sm mb-3 flex items-center gap-2">
+                                        <span className="animate-ping w-2 h-2 bg-sky-500 rounded-full"></span>
+                                        IA ALERTS (TEMPS RÉEL)
+                                    </h3>
+                                    <AlertTicker alerts={data.alerts} />
+                                </div>
+
+                                {/* SIMULATEUR D'IMPACT (Levier d'action) */}
+                                <div className="bg-indigo-900/10 border border-indigo-500/30 rounded-lg p-4">
+                                    <h3 className="text-indigo-400 font-tech text-sm mb-3">SIMULATEUR D'ALLOCATION (RS26)</h3>
+                                    
+                                    <div className="mb-4">
+                                        <div className="flex justify-between text-xs mb-1 text-slate-300">
+                                            <span>Renfort Zones Intérieures</span>
+                                            <span>+{budget}% Budget</span>
+                                        </div>
+                                        <input 
+                                            type="range" 
+                                            min="0" max="100" 
+                                            value={budget} 
+                                            onChange={(e) => setBudget(parseInt(e.target.value))}
+                                            className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                                        />
+                                    </div>
+
+                                    <div className="flex items-center gap-4 mt-2">
+                                        <div className="text-xs text-slate-400 w-1/3">Indice d'Équité Projeté :</div>
+                                        <div className="w-2/3 bg-slate-700 h-4 rounded-full overflow-hidden relative">
+                                            <div 
+                                                className={`h-full bar-fill ${equityScore > 80 ? 'bg-emerald-500' : equityScore > 50 ? 'bg-amber-500' : 'bg-rose-500'}`} 
+                                                style={{width: `${equityScore}%`}}
+                                            ></div>
+                                            <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white shadow-sm">{equityScore}/100</span>
+                                        </div>
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 mt-2 italic">*Simulation basée sur modèle prédictif IA (Régression Linéaire)</p>
+                                </div>
+                            </div>
+                        </section>
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
